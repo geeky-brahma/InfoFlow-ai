@@ -3,6 +3,7 @@ import { Sparkles, ArrowRight, Activity, FileCheck, BrainCircuit, PenTool } from
 import DropZone from './components/DropZone';
 import UrlInput from './components/UrlInput';
 import InfographicViewer from './components/InfographicViewer';
+import InfographicChat from './components/InfographicChat';
 import { ProcessingStatus } from './types';
 import { extractTextFromFile } from './services/fileProcessing';
 import { generateInfographicHtml } from './services/gemini';
@@ -13,6 +14,7 @@ const App: React.FC = () => {
   const [prompt, setPrompt] = useState('');
   const [status, setStatus] = useState<ProcessingStatus>(ProcessingStatus.IDLE);
   const [generatedHtml, setGeneratedHtml] = useState<string | null>(null);
+  const [sourceText, setSourceText] = useState<string>('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const handleGenerate = async () => {
@@ -31,10 +33,17 @@ const App: React.FC = () => {
         const fileResults = await Promise.all(files.map(extractTextFromFile));
         allText = fileResults.map(f => `File: ${f.file.name}\n${f.content}`).join('\n\n');
       }
+      
+      // Store complete context for the chat
+      const context = `
+        ${allText}
+        ${urls.length > 0 ? `URLs: ${urls.join(', ')}` : ''}
+        ${prompt ? `User Prompt: ${prompt}` : ''}
+      `;
+      setSourceText(context);
 
       // 2. Analyze & Generate
       setStatus(ProcessingStatus.ANALYZING);
-      // Short artificial delay for UX to show the state change
       await new Promise(r => setTimeout(r, 800)); 
       
       setStatus(ProcessingStatus.GENERATING);
@@ -54,12 +63,68 @@ const App: React.FC = () => {
     setUrls([]);
     setPrompt('');
     setGeneratedHtml(null);
+    setSourceText('');
     setStatus(ProcessingStatus.IDLE);
     setErrorMsg(null);
   };
 
+  const handlePrint = () => {
+    if (!generatedHtml) return;
+    
+    // Create a new window for printing the specific content
+    const printWindow = window.open('', '_blank');
+    if (!printWindow) {
+      alert("Please allow popups to print the infographic.");
+      return;
+    }
+
+    const printContent = `
+      <!DOCTYPE html>
+      <html lang="en">
+        <head>
+          <meta charset="UTF-8">
+          <meta name="viewport" content="width=device-width, initial-scale=1.0">
+          <title>Infographic Print View</title>
+          <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Patrick+Hand&family=Permanent+Marker&family=Kalam:wght@300;400;700&display=swap" rel="stylesheet">
+          <style>
+            body { 
+              margin: 0; 
+              padding: 20px; 
+              font-family: 'Inter', sans-serif;
+              background-color: white;
+            }
+            /* Force background graphics to show up in print */
+            * {
+              -webkit-print-color-adjust: exact !important;
+              print-color-adjust: exact !important;
+              color-adjust: exact !important;
+            }
+            @page {
+              margin: 0.5cm;
+            }
+          </style>
+        </head>
+        <body>
+          ${generatedHtml}
+          <script>
+            // Wait for fonts to load before printing
+            document.fonts.ready.then(() => {
+              setTimeout(() => {
+                window.focus();
+                window.print();
+              }, 800);
+            });
+          </script>
+        </body>
+      </html>
+    `;
+
+    printWindow.document.write(printContent);
+    printWindow.document.close();
+  };
+
   return (
-    <div className="min-h-screen bg-gray-50 text-gray-900 pb-20">
+    <div className="min-h-screen bg-gray-50 text-gray-900 pb-20 font-['Inter']">
       {/* Header */}
       <header className="bg-white border-b border-gray-200 sticky top-0 z-10">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
@@ -132,7 +197,7 @@ const App: React.FC = () => {
                       value={prompt}
                       onChange={(e) => setPrompt(e.target.value)}
                       placeholder="E.g., 'Summarize this for a 5th grader' or 'Focus on the timeline of events'"
-                      className="block w-full rounded-lg border-gray-300 border p-3 focus:ring-indigo-500 focus:border-indigo-500 shadow-sm sm:text-sm resize-none h-24"
+                      className="block w-full rounded-lg border-gray-300 border p-3 focus:ring-indigo-500 focus:border-indigo-500 shadow-sm sm:text-sm resize-none h-24 bg-white text-gray-900 placeholder-gray-500"
                       disabled={status !== ProcessingStatus.IDLE}
                     />
                   </div>
@@ -177,7 +242,6 @@ const App: React.FC = () => {
                   {status === ProcessingStatus.GENERATING && "Designing infographic layout..."}
                 </p>
               </div>
-              {/* Progress Bar Mockup */}
               <div className="w-full bg-gray-100 rounded-full h-2 overflow-hidden">
                 <div 
                   className="h-full bg-indigo-600 transition-all duration-1000 ease-out"
@@ -206,7 +270,7 @@ const App: React.FC = () => {
             <div className="flex justify-between items-center mb-6">
                <h2 className="text-2xl font-bold text-gray-900">Your Infographic</h2>
                <div className="flex gap-2">
-                 <button onClick={() => window.print()} className="px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50">
+                 <button onClick={handlePrint} className="px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50">
                    Print / PDF
                  </button>
                  <button onClick={reset} className="px-4 py-2 text-sm font-medium text-white bg-indigo-600 rounded-lg hover:bg-indigo-700">
@@ -216,6 +280,7 @@ const App: React.FC = () => {
             </div>
             
             <InfographicViewer htmlContent={generatedHtml} />
+            <InfographicChat sourceText={sourceText} />
           </div>
         )}
 
